@@ -1,3 +1,4 @@
+import pint
 from pint import UnitRegistry
 
 units = UnitRegistry()
@@ -18,6 +19,10 @@ units.define("pace_kt = minutes / nautical_mile = paceKt")
 units.define("number = []")
 # this is a hack to support "lat" and "lon" as a metric.
 units.define("location = []")
+
+# so pickled Quantities (e.g. the shared timeseries cache) resolve our custom
+# units ("number", "location", ...) in any process that imports this module
+pint.set_application_registry(units)
 
 
 def metres(n):

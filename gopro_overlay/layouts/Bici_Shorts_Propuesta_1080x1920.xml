@@ -1,0 +1,93 @@
+<?xml version='1.0' encoding='utf-8'?>
+<layout>
+
+    <!-- Fuentes Barlow Condensed:
+         ExtraBold Italic: velocidad (fuente por defecto, sin atributo font)
+         Bold (upright):   font="BarlowCondensed-Bold.ttf"
+         SemiBold(upright):font="BarlowCondensed-SemiBold.ttf" -->
+
+    <!-- Zona segura orgánica aprox.: x 65..940 (hasta y~1250, der 65), y 220..1540 -->
+
+    <!-- Mapa del circuito - arriba derecha dentro de la zona segura -->
+    <translate x="800" y="380">
+        <component type="cairo_circuit_map" size="250" fill="34,196,230" outline="0,0,0,0" line-width="0.015"
+            loc-fill="255,255,255" loc-outline="20,20,20" loc-size="0.035" loc-type="arrow" rotate="0"
+            halo="22,24,28,200" halo-width="0.09" />
+    </translate>
+
+    <!-- Barra superior (dentro de zona segura): Transcurrido + Perfil elevación + Distancia -->
+    <translate x="65" y="240">
+        <frame width="950" height="95" bg="22,24,28" cr="14" opacity="0.85" />
+
+        <!-- Transcurrido (label SemiBold, valor Bold) -->
+        <component type="text" x="105" y="14" size="16" align="centre" rgb="150,155,160" outline="0,0,0,0" font="BarlowCondensed-SemiBold.ttf">TRANSCURRIDO</component>
+        <component type="elapsed" x="105" y="36" size="34" align="centre" rgb="255,255,255" font="BarlowCondensed-Bold.ttf" />
+
+        <!-- Perfil de elevación del recorrido completo -->
+        <translate x="270" y="14">
+            <component type="chart" metric="alt" units="metres" width="430" height="68"
+                seconds="28800" samples="400" filled="true" values="false" smooth="15"
+                bg="0,0,0,0" fill="34,196,230,180" fill-future="110,115,120,150" line="34,196,230" marker-size="5" />
+        </translate>
+
+        <!-- Distancia ("/ total km" pegado al número, grupo anclado a la derecha) -->
+        <translate x="715" y="16">
+            <component type="text" x="215" y="0" size="16" align="right" rgb="150,155,160" outline="0,0,0,0" font="BarlowCondensed-SemiBold.ttf">DISTANCIA</component>
+            <component type="metric" metric="odo" units="km" dp="1" x="215" y="22" size="34" rgb="255,255,255" font="BarlowCondensed-Bold.ttf"
+                unit-metric="odo" unit-stat="max" unit-units="km" unit-format="/ {:~.1f}" unit-anchor="end"
+                unit-size="24" unit-rgb="170,170,170" unit-font="BarlowCondensed-Bold.ttf" unit-gap="8" />
+        </translate>
+    </translate>
+
+    <!-- Fila secundaria (arriba izquierda): cadencia / pendiente / elevación -->
+    <translate x="70" y="365">
+        <component type="text" x="0" y="12" size="20" align="left" rgb="150,155,160" outline="0,0,0,0" font="BarlowCondensed-SemiBold.ttf">CAD</component>
+        <component type="metric" metric="cadence" dp="0" x="48" y="0" size="32" align="left" rgb="255,255,255" font="BarlowCondensed-SemiBold.ttf"
+            unit="rpm" unit-size="20" unit-rgb="150,155,160" unit-gap="8" />
+
+        <component type="text" x="230" y="12" size="20" align="left" rgb="150,155,160" outline="0,0,0,0" font="BarlowCondensed-SemiBold.ttf">PEND</component>
+        <component type="metric" metric="gradient" dp="1" x="285" y="0" size="32" align="left" rgb="255,255,255" font="BarlowCondensed-SemiBold.ttf"
+            unit="%" unit-size="20" unit-rgb="150,155,160" unit-gap="8" />
+
+        <component type="text" x="480" y="12" size="20" align="left" rgb="150,155,160" outline="0,0,0,0" font="BarlowCondensed-SemiBold.ttf">ELEV</component>
+        <component type="metric" metric="alt" units="metres" dp="0" x="535" y="0" size="32" align="left" rgb="255,255,255" font="BarlowCondensed-SemiBold.ttf"
+            unit="m" unit-size="20" unit-rgb="150,155,160" unit-gap="8" />
+    </translate>
+
+    <!-- Métricas principales - banda inferior segura (y ~1230-1540) -->
+
+    <!-- Velocidad grande a la derecha de FC/Potencia (ExtraBold Italic = fuente por defecto) -->
+    <translate x="350" y="1245">
+        <component type="metric" metric="speed" units="kph" dp="0" x="0" y="0" size="230" align="left" rgb="255,255,255" />
+        <component type="text" x="5" y="250" size="32" align="left" rgb="34,196,230" outline="0,0,0,0">KM/H</component>
+    </translate>
+
+    <!-- FC: número + zona en Bold (color dinámico por zona), "BPM" en SemiBold -->
+    <translate x="70" y="1230">
+        <component type="metric" metric="hr" dp="0" x="0" y="0" size="115" align="left" rgb="242,163,60" font="BarlowCondensed-Bold.ttf"
+            unit="BPM" unit-size="28" unit-rgb="200,200,200" unit-font="BarlowCondensed-SemiBold.ttf" unit-gap="8"
+            z1="118" z2="137" z3="157" z4="176"
+            z0-rgb="26,158,92" z1-rgb="232,194,32" z2-rgb="224,120,32" z3-rgb="214,53,53" z4-rgb="180,30,30" />
+        <component type="zone_name" metric="hr" x="5" y="122" z1="118" z2="137" z3="157" z4="176"
+            zone-0-name="Z1 · RECUPERACIÓN" zone-1-name="Z2 · AERÓBICO" zone-2-name="Z3 · UMBRAL"
+            zone-3-name="Z4 · ANAERÓBICO" zone-4-name="Z5 · VO2 MÁX"
+            z0-rgb="26,158,92" z1-rgb="232,194,32" z2-rgb="224,120,32" z3-rgb="214,53,53" z4-rgb="180,30,30"
+            size="22" align="left" rgb="242,163,60" outline="0,0,0,130" font="BarlowCondensed-Bold.ttf" />
+    </translate>
+
+    <!-- Potencia: número + zona en Bold (color dinámico por zona), "W" en SemiBold -->
+    <translate x="70" y="1385">
+        <component type="metric" metric="power" dp="0" x="0" y="0" size="115" align="left" rgb="52,199,89" font="BarlowCondensed-Bold.ttf"
+            unit="W" unit-size="28" unit-rgb="200,200,200" unit-font="BarlowCondensed-SemiBold.ttf" unit-gap="8"
+            z1="110" z2="150" z3="180" z4="210" z5="240" z6="300"
+            z0-rgb="26,158,92" z1-rgb="128,185,60" z2-rgb="232,194,32" z3-rgb="224,120,32"
+            z4-rgb="214,53,53" z5-rgb="180,30,30" z6-rgb="120,20,60" />
+        <component type="zone_name" metric="power" x="5" y="122" z1="110" z2="150" z3="180" z4="210" z5="240" z6="300"
+            zone-0-name="Z1 · RECUPERACIÓN" zone-1-name="Z2 · RESISTENCIA" zone-2-name="Z3 · TEMPO"
+            zone-3-name="Z4 · UMBRAL" zone-4-name="Z5 · VO2 MÁX" zone-5-name="Z6 · ANAERÓBICO" zone-6-name="Z7 · SPRINT"
+            z0-rgb="26,158,92" z1-rgb="128,185,60" z2-rgb="232,194,32" z3-rgb="224,120,32"
+            z4-rgb="214,53,53" z5-rgb="180,30,30" z6-rgb="120,20,60"
+            size="22" align="left" rgb="52,199,89" outline="0,0,0,130" font="BarlowCondensed-Bold.ttf" />
+    </translate>
+
+</layout>

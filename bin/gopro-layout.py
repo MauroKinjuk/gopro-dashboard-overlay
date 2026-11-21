@@ -14,7 +14,7 @@ script_dir = pathlib.Path(__file__).parent
 project_root = script_dir.parent
 sys.path.insert(0, str(project_root))
 
-from PIL import Image
+from PIL import Image, ImageDraw
 try:
     import tkinter as tk
     from PIL import ImageTk
@@ -46,6 +46,61 @@ from gopro_overlay.widgets.widgets import SimpleFrameSupplier
 
 def load_frame(ffmpeg_gopro: FFMPEGGoPro, filepath: pathlib.Path, size: Dimension, at_time=timeunits(seconds=2)):
     return Image.frombytes(mode="RGBA", size=size.tuple(), data=ffmpeg_gopro.load_frame(filepath, at_time))
+
+
+# Zonas tapadas por la UI de la app (fracciones de ancho/alto: x0, y0, x1, y1)
+# Fuentes: Google Ads vertical safe zones (Shorts), Meta Ads Guide (Reels),
+# plantilla In-Feed de TikTok (medida) y mediciones de posts orgánicos.
+GUIDE_PRESETS = {
+    # YouTube Shorts - guía oficial de Google Ads (la más restrictiva, incluye CTA)
+    "shorts": [
+        (0.00, 0.00, 1.00, 288 / 1920),      # top 288
+        (0.00, 1 - 672 / 1920, 1.00, 1.00),  # bottom 672
+        (0.00, 0.00, 48 / 1080, 1.00),       # left 48
+        (1 - 192 / 1080, 0.00, 1.00, 1.00),  # right 192
+    ],
+    # Instagram Reels - Meta Ads Guide: 14% top, 35% bottom, 6% lados
+    "reels": [
+        (0.00, 0.00, 1.00, 269 / 1920),
+        (0.00, 1 - 672 / 1920, 1.00, 1.00),
+        (0.00, 0.00, 65 / 1080, 1.00),
+        (1 - 65 / 1080, 0.00, 1.00, 1.00),
+    ],
+    # TikTok In-Feed - medido de su plantilla oficial
+    "tiktok": [
+        (0.00, 0.00, 1.00, 240 / 1920),            # top 240
+        (0.00, 1 - 660 / 1920, 1.00, 1.00),        # bottom 660
+        (0.00, 0.00, 120 / 1080, 1.00),            # left 120
+        (1 - 120 / 1080, 0.00, 1.00, 840 / 1920),  # right 120 (parte alta)
+        (1 - 300 / 1080, 840 / 1920, 1.00, 1.00),  # right 300 (zona de botones)
+    ],
+    # Posts orgánicos medidos (sin anuncios): Reels ~220/360, TikTok ~160/380
+    "organic": [
+        (0.00, 0.00, 1.00, 220 / 1920),             # top 220
+        (0.00, 1 - 380 / 1920, 1.00, 1.00),         # bottom 380
+        (0.00, 0.00, 65 / 1080, 1.00),              # left 65
+        (1 - 65 / 1080, 0.00, 1.00, 1250 / 1920),   # right 65 (parte alta)
+        (1 - 140 / 1080, 1250 / 1920, 1.00, 1.00),  # right 140 (rail de botones)
+    ],
+    # Intersección de las guías de ads (safe en las tres plataformas)
+    "all": [
+        (0.00, 0.00, 1.00, 288 / 1920),
+        (0.00, 1 - 672 / 1920, 1.00, 1.00),
+        (0.00, 0.00, 120 / 1080, 1.00),
+        (1 - 192 / 1080, 0.00, 1.00, 840 / 1920),
+        (1 - 300 / 1080, 840 / 1920, 1.00, 1.00),
+    ],
+}
+
+
+def draw_guides(frame: Image.Image, preset: str):
+    w, h = frame.size
+    layer = Image.new("RGBA", frame.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    for x0, y0, x1, y1 in GUIDE_PRESETS[preset]:
+        box = (int(x0 * w), int(y0 * h), int(x1 * w), int(y1 * h))
+        draw.rectangle(box, fill=(255, 60, 60, 60), outline=(255, 60, 60, 200), width=2)
+    frame.alpha_composite(layer)
 
 
 class PreviewWindow:
@@ -101,6 +156,8 @@ if __name__ == "__main__":
     parser.add_argument("--overlay-size", default="1920x1080", help="Size of frame, XxY, e.g. 1920x1080")
     parser.add_argument("--gopro", type=pathlib.Path, help="Use gopro video to supply a background image / journey")
     parser.add_argument("--gpx", type=pathlib.Path, help="Use GPX/FIT file to supply real journey data")
+    parser.add_argument("--guides", choices=sorted(GUIDE_PRESETS), default=None,
+                        help="Overlay unsafe-zone guides for a platform preset")
 
     args = parser.parse_args()
 
@@ -198,6 +255,9 @@ if __name__ == "__main__":
 
                         if video_frame is not None:
                             frame = Image.alpha_composite(video_frame, frame)
+
+                        if args.guides:
+                            draw_guides(frame, args.guides)
 
                         frame.save("frame.png")
                         log("Saved Image")

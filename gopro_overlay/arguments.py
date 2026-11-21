@@ -140,6 +140,7 @@ def gopro_dashboard_arguments(args=None):
                       help="Duration in seconds for GPX-only mode. Limits output video length.")
     only.add_argument("--render-start", type=int, default=0,
                       help="Start rendering this many seconds into the video (for parallel segments or previews)")
+    only.add_argument("--meta-cache", type=pathlib.Path, default=None, help=argparse.SUPPRESS)
 
     maps = parser.add_argument_group("Mapping", "Display of Maps")
 

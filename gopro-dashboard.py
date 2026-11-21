@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 import datetime
 import math
+import pickle
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from importlib import metadata
 from importlib.metadata import PackageNotFoundError
@@ -91,10 +93,11 @@ def fmtdt(dt: datetime.datetime):
     return dt.replace(microsecond=0).isoformat()
 
 
-def render_parallel(args, ffmpeg: FFMPEG, total_seconds: float):
+def render_parallel(args, ffmpeg: FFMPEG, video_duration: Timeunit, frame_meta, packets_per_second: int):
     """Render the video as N parallel segments (each a full subprocess writing its
     own .partN file), then join them with ffmpeg concat - no re-encoding."""
     jobs = args.jobs
+    total_seconds = video_duration.timedelta().total_seconds()
     base = args.render_start or 0
     end = min(base + args.duration, math.ceil(total_seconds)) if args.duration else math.ceil(total_seconds)
     span = end - base
@@ -116,6 +119,16 @@ def render_parallel(args, ffmpeg: FFMPEG, total_seconds: float):
         fatal("Unable to locate output file in arguments for parallel render")
 
     parts, procs, logs = [], [], []
+
+    # share the loaded + processed timeseries with the segments so they don't
+    # each rebuild it (minutes of work for long activities)
+    cache = tempfile.NamedTemporaryFile(prefix="gopro-meta-", suffix=".pickle", delete=False)
+    cache_path = Path(cache.name)
+    with cache:
+        pickle.dump((frame_meta, video_duration, packets_per_second), cache,
+                    protocol=pickle.HIGHEST_PROTOCOL)
+    log(f"Wrote timeseries cache {cache_path} ({cache_path.stat().st_size >> 20}MB)")
+
     for i in range(n_parts):
         part = out.with_name(f"{out.stem}.part{i}{out.suffix}")
         parts.append(part)
@@ -124,7 +137,8 @@ def render_parallel(args, ffmpeg: FFMPEG, total_seconds: float):
         start = base + i * seg
         cmd = ([sys.executable, str(Path(__file__).resolve())]
                + argv[:out_idx] + [str(part)] + argv[out_idx + 1:]
-               + ["--render-start", str(start), "--duration", str(min(seg, end - start)), "--jobs", "1"])
+               + ["--render-start", str(start), "--duration", str(min(seg, end - start)),
+                  "--meta-cache", str(cache_path), "--jobs", "1"])
         procs.append(subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT))
 
     # progress monitor: segments write their progress to .partN.log; we poll
@@ -143,6 +157,9 @@ def render_parallel(args, ffmpeg: FFMPEG, total_seconds: float):
             if m:
                 frames, pct, rate = m[-1]
                 return int(frames.replace(",", "")), int(pct), float(rate)
+            lines = [ln for ln in tail.strip().splitlines() if ln.strip()]
+            if lines:
+                return lines[-1].strip()[-60:]
         except OSError:
             pass
         return None
@@ -151,12 +168,14 @@ def render_parallel(args, ffmpeg: FFMPEG, total_seconds: float):
     while any(p.poll() is None for p in procs):
         stats = [read_progress(lp) for lp in log_paths]
         if any(stats):
-            done = sum(s[0] for s in stats if s)
-            rate = sum(s[2] for s in stats if s)
-            pct = sum((s[1] if s else 0) * e for s, e in zip(stats, expected)) / total_expected
+            done = sum(s[0] for s in stats if isinstance(s, tuple))
+            rate = sum(s[2] for s in stats if isinstance(s, tuple))
+            pct = sum((s[1] if isinstance(s, tuple) else 0) * e for s, e in zip(stats, expected)) / total_expected
             eta = max(total_expected - done, 0) / rate if rate > 0 else 0
             h, rem = divmod(int(eta), 3600)
-            parts_str = " ".join(f"part{i}:{f'{s[1]}%' if s else '...'}" for i, s in enumerate(stats))
+            parts_str = " ".join(
+                f"part{i}:{f'{s[1]}%' if isinstance(s, tuple) else (s if s else '...')}"
+                for i, s in enumerate(stats))
             sys.stdout.write(f"\rRender: {pct:5.1f}% [{rate:5.1f}/s] ETA {h}:{rem // 60:02d}:{rem % 60:02d}   {parts_str}   ")
             sys.stdout.flush()
             announced = False
@@ -188,6 +207,7 @@ def render_parallel(args, ffmpeg: FFMPEG, total_seconds: float):
             Path(lf.name).unlink(missing_ok=True)
     finally:
         listfile.unlink(missing_ok=True)
+        cache_path.unlink(missing_ok=True)
         for part in parts:
             part.unlink(missing_ok=True)
 
@@ -247,7 +267,19 @@ if __name__ == "__main__":
         with timers.timer("program"):
             with timers.timer("loading timeseries"):
 
-                if args.use_gpx_only:
+                if args.meta_cache:
+                    # parallel segment: the parent already loaded and processed
+                    # the full timeseries - just unpickle it
+                    with open(args.meta_cache, "rb") as f:
+                        frame_meta, video_duration, packets_per_second = pickle.load(f)
+
+                    if args.input:
+                        inputpath = assert_file_exists(args.input)
+                        dimensions = ffmpeg_gopro.find_recording(inputpath).video.dimension
+                    elif args.use_gpx_only:
+                        generate = "overlay"
+
+                elif args.use_gpx_only:
 
                     start_date: Optional[datetime.datetime] = None
                     end_date: Optional[datetime.datetime] = None
@@ -284,9 +316,10 @@ if __name__ == "__main__":
                     else:
                         generate = "overlay"
 
-                    if args.duration:
-                        # framemeta must cover up to render_start + duration: render_start
-                        # then seeks inside this meta in the render loop below
+                    if args.duration and duration is None:
+                        # No input video: --duration defines the generated video's
+                        # length. framemeta must cover up to render_start + duration:
+                        # render_start then seeks inside this meta in the render loop below
                         duration = timeunits(seconds=float(args.duration + (args.render_start or 0)))
 
                     if args.start_date:
@@ -382,28 +415,29 @@ if __name__ == "__main__":
             if len(frame_meta) < 1:
                 fatal(f"Unable to load GoPro metadata from {inputpath}. Use --debug-metadata to see more information")
 
-            if args.jobs > 1:
-                render_parallel(args, ffmpeg_exe, video_duration.timedelta().total_seconds())
-                exit(0)
-
             log(f"Generating overlay at {dimensions}")
             log(f"Timeseries has {len(frame_meta)} data points")
             log("Processing....")
 
             with timers.timer("processing"):
-                locked_2d = lambda e: e.gpsfix in GPS_FIXED_VALUES
-                locked_3d = lambda e: e.gpsfix == GPSFix.LOCK_3D.value
+                if not args.meta_cache:
+                    locked_2d = lambda e: e.gpsfix in GPS_FIXED_VALUES
+                    locked_3d = lambda e: e.gpsfix == GPSFix.LOCK_3D.value
 
-                frame_meta.process(timeseries_process.process_ses("point", lambda i: i.point, alpha=0.45),
-                                   filter_fn=locked_2d)
-                frame_meta.process_deltas(timeseries_process.calculate_speeds(), skip=packets_per_second * 3,
-                                          filter_fn=locked_2d)
-                frame_meta.process(timeseries_process.calculate_odo(), filter_fn=locked_2d)
-                frame_meta.process_accel(timeseries_process.calculate_accel(), skip=18 * 3)
-                frame_meta.process_deltas(timeseries_process.calculate_gradient(), skip=packets_per_second * 3,
-                                          filter_fn=locked_3d)  # hack
-                frame_meta.process(timeseries_process.process_kalman("speed", lambda e: e.speed))
-                frame_meta.process(timeseries_process.filter_locked())
+                    frame_meta.process(timeseries_process.process_ses("point", lambda i: i.point, alpha=0.45),
+                                       filter_fn=locked_2d)
+                    frame_meta.process_deltas(timeseries_process.calculate_speeds(), skip=packets_per_second * 3,
+                                              filter_fn=locked_2d)
+                    frame_meta.process(timeseries_process.calculate_odo(), filter_fn=locked_2d)
+                    frame_meta.process_accel(timeseries_process.calculate_accel(), skip=18 * 3)
+                    frame_meta.process_deltas(timeseries_process.calculate_gradient(), skip=packets_per_second * 3,
+                                              filter_fn=locked_3d)  # hack
+                    frame_meta.process(timeseries_process.process_kalman("speed", lambda e: e.speed))
+                    frame_meta.process(timeseries_process.filter_locked())
+
+            if args.jobs > 1:
+                render_parallel(args, ffmpeg_exe, video_duration, frame_meta, packets_per_second)
+                exit(0)
 
             # privacy zone applies everywhere, not just at start, so might not always be suitable...
             if args.privacy:

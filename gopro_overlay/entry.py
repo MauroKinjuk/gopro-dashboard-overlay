@@ -14,6 +14,8 @@ class Entry:
         self.items.update(**kwargs)
 
     def __getattr__(self, item):
+        if item == "items" or (item.startswith("__") and item.endswith("__")):
+            raise AttributeError(item)
         return self.items.get(item, None)
 
     def __str__(self):
