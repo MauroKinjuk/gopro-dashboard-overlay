@@ -12,7 +12,7 @@ the track:
 Extracted signals are cached to <video>.syncsig.npz so re-runs are instant.
 
 Usage:
-    python gopro-sync-offset.py <video.mp4> <track.gpx> [--around "YYYY-MM-DD HH:MM:SS" --window 3600]
+    python gopro-sync-offset.py <video.mp4> <track.gpx|.fit> [--around "YYYY-MM-DD HH:MM:SS" --window 3600]
 """
 import argparse
 import datetime
@@ -28,7 +28,7 @@ from scipy.signal import correlate
 script_dir = Path(__file__).parent
 sys.path.insert(0, str(script_dir.parent))
 
-from gopro_overlay import gpx as gpx_module
+from gopro_overlay.loading import load_external
 from gopro_overlay.units import units
 
 
@@ -155,7 +155,7 @@ def bearing_deg(lat1, lon1, lat2, lon2):
 
 def track_features(track: Path):
     """Return (start_dt_utc, {speed: array, turnrate: array}) on 1Hz grid."""
-    ts = gpx_module.load_timeseries(track, units)
+    ts = load_external(track, units)
     entries = ts.items()
     times = np.array([e.dt.timestamp() for e in entries])
     lat = np.array([e.point.lat for e in entries])

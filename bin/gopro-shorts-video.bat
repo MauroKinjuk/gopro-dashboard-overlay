@@ -56,4 +56,4 @@ python "%PROJECT_DIR%\bin\gopro-dashboard.py" ^
   --units-speed kph ^
   --jobs %JOBS% ^
   --exclude temperature,moving_map ^
-  --layout-xml "%PROJECT_DIR%\gopro_overlay\layouts\Bici_Shorts_1080x1920.xml"
+  --layout-xml "%PROJECT_DIR%\gopro_overlay\layouts\Bici_Shorts_Propuesta_1080x1920.xml"
