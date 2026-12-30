@@ -21,10 +21,10 @@
         <component type="text" x="135" y="32" size="28" align="centre" rgb="150,155,160" outline="0,0,0,0" font="BarlowCondensed-SemiBold.ttf">TRANSCURRIDO</component>
         <component type="elapsed" x="135" y="72" size="62" align="centre" rgb="255,255,255" font="BarlowCondensed-Bold.ttf" />
 
-        <!-- Perfil de elevación del recorrido completo (ventana 8h centrada = ruta entera, marcador = posición) -->
+        <!-- Perfil fijo de elevación del clip, con un marcador de la posición actual -->
         <translate x="400" y="28">
             <component type="chart" metric="alt" units="metres" width="1000" height="115"
-                seconds="28800" samples="400" filled="true" values="false" smooth="15"
+                full-clip="true" samples="400" filled="true" values="false" smooth="5"
                 bg="0,0,0,0" fill="34,196,230,180" fill-future="110,115,120,150" line="34,196,230" marker-size="8" />
         </translate>
 

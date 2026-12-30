@@ -10,7 +10,7 @@ from pint.formatting import format_unit
 
 from gopro_overlay import layouts
 from gopro_overlay.dimensions import Dimension
-from gopro_overlay.framemeta import Window
+from gopro_overlay.framemeta import View, Window
 from gopro_overlay.layout_components import moving_map, journey_map, text, metric, metric_value
 from gopro_overlay.point import Coordinate
 from gopro_overlay.timeseries import Entry
@@ -730,7 +730,8 @@ class Widgets:
 
     @allow_attributes({"x", "y", "metric", "units", "seconds",
                        "samples", "values", "textsize", "filled",
-                       "height", "width", "marker-size", "bg", "fill", "fill-future", "line", "text", "smooth"})
+                       "height", "width", "marker-size", "bg", "fill", "fill-future", "line", "text", "smooth",
+                       "full-clip"})
     def create_chart(self, element: ET.Element, entry, **kwargs) -> Widget:
         accessor = metric_accessor_from(attrib(element, "metric", d="alt"))
         converter = self.converters.converter(attrib(element, "units", d="metres"))
@@ -742,12 +743,31 @@ class Widgets:
                 return v.magnitude
             return None
 
-        window = Window(
-            self.framemeta,
-            duration=timeunits(seconds=iattrib(element, "seconds", d=5 * 60)),
-            samples=iattrib(element, "samples", d=256),
-            key=metric_key
-        )
+        samples = iattrib(element, "samples", d=256)
+        marker_time = lambda: entry().timestamp.magnitude
+        marker_index = None
+        window_tick_ms = 100
+        if battrib(element, "full-clip", d=False):
+            start = self.framemeta.min
+            duration = self.framemeta.max - start
+            intervals = max(samples - 1, 1)
+            profile = View([
+                metric_key(self.framemeta.get(start + (duration * i) / intervals))
+                for i in range(intervals + 1)
+            ], version=0)
+            value = lambda: profile
+            start_ms = start.millis()
+            duration_ms = duration.millis()
+            marker_index = lambda: (marker_time() - start_ms) * intervals / duration_ms if duration_ms else 0.0
+        else:
+            window = Window(
+                self.framemeta,
+                duration=timeunits(seconds=iattrib(element, "seconds", d=5 * 60)),
+                samples=samples,
+                key=metric_key
+            )
+            value = lambda: window.view(timeunits(millis=marker_time()))
+            window_tick_ms = window.tick.millis()
 
         title = self._font(element, "textsize", d=16)
         values = battrib(element, "values", d=True)
@@ -757,13 +777,14 @@ class Widgets:
         return Translate(
             at=at(element),
             widget=SimpleChart(
-                value=lambda: window.view(timeunits(millis=entry().timestamp.magnitude)),
+                value=value,
                 font=title,
                 filled=battrib(element, "filled", d=True),
                 height=iattrib(element, "height", d=64),
                 width=iattrib(element, "width", d=None),
-                marker_time_fn=lambda: entry().timestamp.magnitude,
-                window_tick_ms=window.tick.millis(),
+                marker_time_fn=marker_time,
+                window_tick_ms=window_tick_ms,
+                marker_index_fn=marker_index,
                 marker_size=iattrib(element, "marker-size", d=4),
                 bg=rgbattr(element, "bg", d=(0, 0, 0, 170)),
                 fill=rgbattr(element, "fill", d=(91, 113, 146, 170)),

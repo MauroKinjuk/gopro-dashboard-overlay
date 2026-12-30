@@ -22,6 +22,7 @@ class SimpleChart(Widget):
             text=(255, 255, 255),
             smooth=1,
             fill_future=None,
+            marker_index_fn=None,
     ):
         self.value = value
         self.filled = filled
@@ -29,6 +30,7 @@ class SimpleChart(Widget):
         self.height = height
         self.width = width
         self.marker_time_fn = marker_time_fn
+        self.marker_index_fn = marker_index_fn
         self.window_tick_ms = window_tick_ms
         self.marker_size = marker_size
         self.fill = fill
@@ -40,6 +42,7 @@ class SimpleChart(Widget):
 
         self.view = None
         self.chart_image = None  # cached body without marker
+        self.past_chart_image = None
 
         # state preserved between frames for smooth marker interpolation
         self._data = None
@@ -79,7 +82,6 @@ class SimpleChart(Widget):
             render_width = self.width if self.width is not None else n
             size = (render_width, self.height)
             self.chart_image = Image.new("RGBA", size, self.bg)
-            chart_draw = ImageDraw.Draw(self.chart_image)
 
             values = [v for v in data if v is not None]
             max_val = max(values, default=0)
@@ -97,53 +99,26 @@ class SimpleChart(Widget):
             if self.width is not None and filtered:
                 self._x_first = filtered[0][0]
                 self._x_last = filtered[-1][0]
-                self._x_scale = render_width / max(self._x_last - self._x_first, 1)
+                span = render_width - 1 if self.marker_index_fn is not None else render_width
+                self._x_scale = span / max(self._x_last - self._x_first, 1)
             else:
                 self._x_first = 0
                 self._x_last = n - 1
                 self._x_scale = render_width / n if n > 0 else 1
 
             points = [(self._x_pos(i), self._y_pos(y)) for i, y in filtered]
-            baseline = size[1] - 1
-
             if self.fill_future is not None:
-                # two-tone: data up to "now" (centre of window) in `fill`, the rest in `fill_future`
-                mid = n // 2
-                past = [pt for pt, (i, _) in zip(points, filtered) if i <= mid]
-                future = [pt for pt, (i, _) in zip(points, filtered) if i >= mid]
-                if self.filled:
-                    if len(future) >= 2:
-                        chart_draw.polygon(
-                            future + [(future[-1][0], baseline), (future[0][0], baseline)],
-                            fill=self.fill_future)
-                    if len(past) >= 2:
-                        chart_draw.polygon(
-                            past + [(past[-1][0], baseline), (past[0][0], baseline)],
-                            fill=self.fill)
-                if len(future) >= 2:
-                    chart_draw.line(future, width=2, fill=self.fill_future)
-                if len(past) >= 2:
-                    chart_draw.line(past, width=2, fill=self.line)
+                self.past_chart_image = self.chart_image.copy()
+                self._draw_profile(self.past_chart_image, points, self.fill, self.line, min_val, max_val)
+                self._draw_profile(self.chart_image, points, self.fill_future, self.fill_future, min_val, max_val)
             else:
-                if self.filled and len(points) >= 2:
-                    poly = points + [(points[-1][0], baseline), (points[0][0], baseline)]
-                    chart_draw.polygon(poly, fill=self.fill)
-
-                if len(points) >= 2:
-                    chart_draw.line(points, width=2, fill=self.line)
-
-            if self.font:
-                chart_draw.text((10, 4), f"{max_val:.0f}", font=self.font, fill=self.text,
-                                stroke_width=2, stroke_fill=(0, 0, 0), anchor="lt")
-                chart_draw.text((10, self.height - 10), f"{min_val:.0f}", font=self.font,
-                                fill=self.text, stroke_width=2, stroke_fill=(0, 0, 0), anchor="lb")
-
-        # composite cached chart body
-        image.alpha_composite(self.chart_image, (0, 0))
+                self._draw_profile(self.chart_image, points, self.fill, self.line, min_val, max_val)
 
         # draw marker every frame with sub-tick interpolation for smooth movement
         if self._data is not None:
-            if self.marker_time_fn is not None:
+            if self.marker_index_fn is not None:
+                marker_frac_idx = self.marker_index_fn()
+            elif self.marker_time_fn is not None:
                 raw_ms = self.marker_time_fn()
                 frac = (raw_ms % self.window_tick_ms) / self.window_tick_ms
                 marker_frac_idx = self._n // 2 + frac
@@ -168,6 +143,32 @@ class SimpleChart(Widget):
             else:
                 y_val = None
 
+            marker_x = self._x_pos(marker_frac_idx)
+            if self.past_chart_image is None:
+                image.alpha_composite(self.chart_image, (0, 0))
+            else:
+                # Split both colors at the same interpolated position as the marker.
+                width, height = self.chart_image.size
+                split = max(0, min(width, int(marker_x) + 1))
+                if split > 0:
+                    image.alpha_composite(self.past_chart_image, (0, 0), (0, 0, split, height))
+                if split < width:
+                    image.alpha_composite(self.chart_image, (split, 0), (split, 0, width, height))
+
             if y_val is not None:
-                draw_marker(draw, (self._x_pos(marker_frac_idx), self._y_pos(y_val)),
-                            self.marker_size, fill=(255, 0, 0))
+                draw_marker(draw, (marker_x, self._y_pos(y_val)), self.marker_size, fill=(255, 0, 0))
+
+    def _draw_profile(self, image, points, fill, line, min_val, max_val):
+        chart_draw = ImageDraw.Draw(image)
+        if len(points) >= 2:
+            if self.filled:
+                baseline = self.height - 1
+                poly = points + [(points[-1][0], baseline), (points[0][0], baseline)]
+                chart_draw.polygon(poly, fill=fill)
+            chart_draw.line(points, width=2, fill=line)
+
+        if self.font:
+            chart_draw.text((10, 4), f"{max_val:.0f}", font=self.font, fill=self.text,
+                            stroke_width=2, stroke_fill=(0, 0, 0), anchor="lt")
+            chart_draw.text((10, self.height - 10), f"{min_val:.0f}", font=self.font, fill=self.text,
+                            stroke_width=2, stroke_fill=(0, 0, 0), anchor="lb")
